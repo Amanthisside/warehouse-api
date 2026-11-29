@@ -102,3 +102,75 @@ class ShuttleSerializer(serializers.ModelSerializer):
     class Meta:
         model = Shuttle
         fields = ['identifier', 'status', 'battery_percent', 'updated_at']
+
+
+class OccupancySummarySerializer(serializers.Serializer):
+    occupied = serializers.IntegerField()
+    free = serializers.IntegerField()
+    total_storage = serializers.IntegerField(help_text='Number of storage locations, A1 excluded.')
+
+
+class MapCellSerializer(serializers.Serializer):
+    label = serializers.CharField(help_text='For example B2.')
+    column = serializers.CharField()
+    row = serializers.IntegerField()
+    kind = serializers.ChoiceField(choices=['transfer', 'storage'])
+    pallet = PalletSerializer(allow_null=True, help_text='The stored pallet, or null when the location is free.')
+
+
+class WarehouseMapSerializer(serializers.Serializer):
+    cells = MapCellSerializer(many=True)
+    summary = OccupancySummarySerializer()
+    server_time = serializers.DateTimeField()
+
+
+class StockChangeSerializer(serializers.Serializer):
+    detail = serializers.CharField(help_text='A sentence suitable for showing to the operator.')
+    pallet = PalletSerializer()
+    summary = OccupancySummarySerializer()
+
+
+class ActivityEventSerializer(serializers.Serializer):
+    id = serializers.CharField(help_text='For example load-12 or unload-12.')
+    action = serializers.ChoiceField(choices=['load', 'unload'])
+    pallet_id = serializers.IntegerField()
+    pallet_number = serializers.CharField()
+    product = serializers.CharField()
+    quantity = serializers.IntegerField()
+    location = serializers.CharField()
+    performed_by = serializers.CharField(allow_null=True)
+    occurred_at = serializers.DateTimeField()
+
+
+class PaginatedActivitySerializer(serializers.Serializer):
+    count = serializers.IntegerField()
+    next = serializers.URLField(allow_null=True)
+    previous = serializers.URLField(allow_null=True)
+    results = ActivityEventSerializer(many=True)
+
+
+class OldestPalletSerializer(serializers.Serializer):
+    pallet_number = serializers.CharField()
+    location = serializers.CharField()
+    loaded_at = serializers.DateTimeField()
+
+
+class DashboardCurrentSerializer(OccupancySummarySerializer):
+    utilisation_percent = serializers.FloatField()
+    total_units = serializers.IntegerField()
+    distinct_products = serializers.IntegerField()
+    loaded_today = serializers.IntegerField()
+    unloaded_today = serializers.IntegerField()
+    oldest_pallet = OldestPalletSerializer(allow_null=True)
+
+
+class HistoryPointSerializer(serializers.Serializer):
+    date = serializers.DateField()
+    occupied = serializers.IntegerField(help_text='Occupied storage locations at the end of that day.')
+    free = serializers.IntegerField()
+
+
+class DashboardSerializer(serializers.Serializer):
+    current = DashboardCurrentSerializer()
+    history = HistoryPointSerializer(many=True, help_text='The last 7 days, oldest first. The last point is live.')
+    recent_activity = ActivityEventSerializer(many=True)

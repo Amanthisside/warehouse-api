@@ -1,0 +1,1033 @@
+openapi: 3.0.3
+info:
+  title: Warehouse Management API
+  version: 1.0.0
+  description: |-
+    Backend for the warehouse floor: a 5 by 5 grid (columns A to E, rows 1 to 5) where A1 is the transfer point and the other 24 locations are storage.
+
+    **Signing in.** Call `POST /api/auth/login/`, then press **Authorize** and paste the returned token. Requests send `Authorization: Token <token>`.
+
+    **Roles.** `admin` can do everything. `auditor` has read-only access plus the dashboard. `technician` can load and unload pallets. Role rules are enforced by the API, not only the UI.
+
+    **Errors.** General problems return `{"detail": "..."}`. Field validation returns `{"field": "message"}`. Status codes: 400 invalid input, 401 not signed in or session ended, 403 wrong role, 404 not found, 409 conflict with the current warehouse state.
+paths:
+  /api/auth/login/:
+    post:
+      operationId: auth_login_create
+      description: Exchange a username and password for a session token. Several sessions
+        per user are allowed.
+      summary: Sign in
+      tags:
+      - Auth
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/LoginRequest'
+        required: true
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/LoginResponse'
+          description: ''
+        '400':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          description: Wrong username or password, or missing fields.
+        '429':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          description: Too many attempts.
+  /api/auth/logout/:
+    post:
+      operationId: auth_logout_create
+      description: Ends this session only. Other sessions of the same user stay signed
+        in.
+      summary: Sign out
+      tags:
+      - Auth
+      security:
+      - tokenAuth: []
+      responses:
+        '204':
+          description: No response body
+        '401':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          description: Not signed in.
+  /api/auth/me/:
+    get:
+      operationId: auth_me_retrieve
+      summary: Current user
+      tags:
+      - Auth
+      security:
+      - tokenAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/User'
+          description: ''
+        '401':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          description: Not signed in or session ended.
+  /api/dashboard/:
+    get:
+      operationId: dashboard_retrieve
+      description: Current counts, 7 days of occupancy history and the latest activity.
+        A day value is the number of occupied storage locations at the end of that
+        day, rebuilt from each pallet load and unload times. Today is live. Auditors
+        and admins only.
+      summary: Dashboard data
+      tags:
+      - Dashboard
+      security:
+      - tokenAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Dashboard'
+          description: ''
+        '401':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          description: Not signed in or session ended.
+        '403':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          description: Your role cannot do this.
+  /api/shuttle/:
+    get:
+      operationId: shuttle_retrieve
+      description: Identifier, status and battery percentage, read from the database.
+      summary: Shuttle status
+      tags:
+      - Shuttle
+      security:
+      - tokenAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Shuttle'
+          description: ''
+        '401':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          description: Not signed in or session ended.
+        '404':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          description: No shuttle has been registered.
+  /api/users/:
+    get:
+      operationId: users_list
+      summary: List users
+      tags:
+      - Users
+      security:
+      - tokenAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/ManagedUser'
+          description: ''
+    post:
+      operationId: users_create
+      description: Password must be 12 to 128 characters with no spaces.
+      summary: Create a user
+      tags:
+      - Users
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ManagedUserRequest'
+        required: true
+      security:
+      - tokenAuth: []
+      responses:
+        '201':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ManagedUser'
+          description: ''
+        '400':
+          description: Validation errors per field.
+  /api/users/{id}/:
+    get:
+      operationId: users_retrieve
+      summary: Get a user
+      parameters:
+      - in: path
+        name: id
+        schema:
+          type: integer
+        description: A unique integer value identifying this user.
+        required: true
+      tags:
+      - Users
+      security:
+      - tokenAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ManagedUser'
+          description: ''
+    patch:
+      operationId: users_partial_update
+      description: Change `role` or `is_active`. Passwords are changed through the
+        reset-password action. You cannot change your own role or deactivate yourself,
+        and the last active administrator is protected.
+      summary: Change role or access
+      parameters:
+      - in: path
+        name: id
+        schema:
+          type: integer
+        description: A unique integer value identifying this user.
+        required: true
+      tags:
+      - Users
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PatchedManagedUserRequest'
+      security:
+      - tokenAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ManagedUser'
+          description: ''
+        '409':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          description: Guarded change.
+    delete:
+      operationId: users_destroy
+      description: Deactivates the user and ends all their sessions. Records they
+        created are kept. Restore access with a PATCH setting `is_active` to true.
+      summary: Remove access
+      parameters:
+      - in: path
+        name: id
+        schema:
+          type: integer
+        description: A unique integer value identifying this user.
+        required: true
+      tags:
+      - Users
+      security:
+      - tokenAuth: []
+      responses:
+        '204':
+          description: No response body
+        '409':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          description: Guarded change.
+  /api/users/{id}/reset-password/:
+    post:
+      operationId: users_reset_password_create
+      description: Sets a new password and signs the user out everywhere.
+      summary: Reset a password
+      parameters:
+      - in: path
+        name: id
+        schema:
+          type: integer
+        description: A unique integer value identifying this user.
+        required: true
+      tags:
+      - Users
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ResetPasswordRequest'
+        required: true
+      security:
+      - tokenAuth: []
+      responses:
+        '204':
+          description: No response body
+        '400':
+          description: Password does not meet the policy.
+  /api/warehouse/activity/:
+    get:
+      operationId: warehouse_activity_retrieve
+      description: Every load and unload, newest first, built from the pallet records.
+        Auditors and admins only.
+      summary: Activity log
+      parameters:
+      - in: query
+        name: page
+        schema:
+          type: integer
+      - in: query
+        name: page_size
+        schema:
+          type: integer
+      tags:
+      - Dashboard
+      security:
+      - tokenAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PaginatedActivity'
+          description: ''
+        '401':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          description: Not signed in or session ended.
+        '403':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          description: Your role cannot do this.
+  /api/warehouse/locations/{label}/unload/:
+    post:
+      operationId: warehouse_locations_unload_create
+      description: Returns the pallet at the location to A1. The pallet leaves warehouse
+        stock and the location becomes free. Technicians and admins only.
+      summary: Unload a pallet
+      parameters:
+      - in: path
+        name: label
+        schema:
+          type: string
+        description: Storage location, such as B2.
+        required: true
+      tags:
+      - Warehouse
+      security:
+      - tokenAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/StockChange'
+          description: ''
+        '400':
+          description: A1 or an unknown location.
+        '401':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          description: Not signed in or session ended.
+        '403':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          description: Your role cannot do this.
+        '404':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          description: There is no pallet at that location.
+  /api/warehouse/map/:
+    get:
+      operationId: warehouse_map_retrieve
+      description: All 25 cells with the pallet stored in each, plus occupied and
+        free counts. The UI polls this every 3 seconds.
+      summary: Floor map
+      tags:
+      - Warehouse
+      security:
+      - tokenAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WarehouseMap'
+          description: ''
+        '401':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          description: Not signed in or session ended.
+  /api/warehouse/pallets/:
+    get:
+      operationId: warehouse_pallets_list
+      description: Pallets in stock by default. Results are paginated.
+      summary: List pallets
+      parameters:
+      - in: query
+        name: ordering
+        schema:
+          type: string
+          enum:
+          - -loaded_at
+          - -location
+          - -pallet_number
+          - -product
+          - -quantity
+          - loaded_at
+          - location
+          - pallet_number
+          - product
+          - quantity
+        description: Defaults to -loaded_at.
+      - in: query
+        name: page
+        schema:
+          type: integer
+      - in: query
+        name: page_size
+        schema:
+          type: integer
+        description: Up to 100. Defaults to 20.
+      - in: query
+        name: search
+        schema:
+          type: string
+        description: Matches pallet number, barcode, product or exact location.
+      - in: query
+        name: status
+        schema:
+          type: string
+          enum:
+          - stored
+          - unloaded
+        description: Defaults to stored.
+      tags:
+      - Warehouse
+      security:
+      - tokenAuth: []
+      responses:
+        '401':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          description: Not signed in or session ended.
+  /api/warehouse/pallets/{id}/:
+    get:
+      operationId: warehouse_pallets_retrieve
+      description: One pallet with its load event and, if it was unloaded, its unload
+        event.
+      summary: Pallet with history
+      parameters:
+      - in: path
+        name: id
+        schema:
+          type: integer
+        required: true
+      tags:
+      - Warehouse
+      security:
+      - tokenAuth: []
+      responses:
+        '401':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          description: Not signed in or session ended.
+        '404':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          description: No such pallet.
+  /api/warehouse/pallets/load/:
+    post:
+      operationId: warehouse_pallets_load_create
+      description: Palletises at A1 and moves the pallet to a free storage location.
+        Pallet number and barcode must not belong to a pallet already in the warehouse.
+        Technicians and admins only.
+      summary: Load a pallet
+      tags:
+      - Warehouse
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/LoadPalletRequest'
+        required: true
+      security:
+      - tokenAuth: []
+      responses:
+        '201':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/StockChange'
+          description: ''
+        '400':
+          description: Validation errors per field, or A1 chosen as the destination.
+        '401':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          description: Not signed in or session ended.
+        '403':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          description: Your role cannot do this.
+        '409':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          description: The location was taken by another operator.
+components:
+  schemas:
+    ActionEnum:
+      enum:
+      - load
+      - unload
+      type: string
+      description: |-
+        * `load` - load
+        * `unload` - unload
+    ActivityEvent:
+      type: object
+      properties:
+        id:
+          type: string
+          description: For example load-12 or unload-12.
+        action:
+          $ref: '#/components/schemas/ActionEnum'
+        pallet_id:
+          type: integer
+        pallet_number:
+          type: string
+        product:
+          type: string
+        quantity:
+          type: integer
+        location:
+          type: string
+        performed_by:
+          type: string
+          nullable: true
+        occurred_at:
+          type: string
+          format: date-time
+      required:
+      - action
+      - id
+      - location
+      - occurred_at
+      - pallet_id
+      - pallet_number
+      - performed_by
+      - product
+      - quantity
+    Dashboard:
+      type: object
+      properties:
+        current:
+          $ref: '#/components/schemas/DashboardCurrent'
+        history:
+          type: array
+          items:
+            $ref: '#/components/schemas/HistoryPoint'
+          description: The last 7 days, oldest first. The last point is live.
+        recent_activity:
+          type: array
+          items:
+            $ref: '#/components/schemas/ActivityEvent'
+      required:
+      - current
+      - history
+      - recent_activity
+    DashboardCurrent:
+      type: object
+      properties:
+        occupied:
+          type: integer
+        free:
+          type: integer
+        total_storage:
+          type: integer
+          description: Number of storage locations, A1 excluded.
+        utilisation_percent:
+          type: number
+          format: double
+        total_units:
+          type: integer
+        distinct_products:
+          type: integer
+        loaded_today:
+          type: integer
+        unloaded_today:
+          type: integer
+        oldest_pallet:
+          allOf:
+          - $ref: '#/components/schemas/OldestPallet'
+          nullable: true
+      required:
+      - distinct_products
+      - free
+      - loaded_today
+      - occupied
+      - oldest_pallet
+      - total_storage
+      - total_units
+      - unloaded_today
+      - utilisation_percent
+    Error:
+      type: object
+      properties:
+        detail:
+          type: string
+      required:
+      - detail
+    HistoryPoint:
+      type: object
+      properties:
+        date:
+          type: string
+          format: date
+        occupied:
+          type: integer
+          description: Occupied storage locations at the end of that day.
+        free:
+          type: integer
+      required:
+      - date
+      - free
+      - occupied
+    KindEnum:
+      enum:
+      - transfer
+      - storage
+      type: string
+      description: |-
+        * `transfer` - transfer
+        * `storage` - storage
+    LoadPalletRequest:
+      type: object
+      properties:
+        pallet_number:
+          type: string
+          minLength: 1
+          maxLength: 40
+        barcode:
+          type: string
+          minLength: 1
+          maxLength: 64
+        product:
+          type: string
+          minLength: 1
+          maxLength: 120
+        quantity:
+          type: integer
+          maximum: 1000000
+          minimum: 1
+        location:
+          type: string
+          minLength: 1
+          maxLength: 3
+      required:
+      - barcode
+      - location
+      - pallet_number
+      - product
+      - quantity
+    LoginRequest:
+      type: object
+      properties:
+        username:
+          type: string
+          minLength: 1
+          maxLength: 150
+        password:
+          type: string
+          minLength: 1
+          maxLength: 128
+      required:
+      - password
+      - username
+    LoginResponse:
+      type: object
+      properties:
+        token:
+          type: string
+          description: 'Send as Authorization: Token <token>. Shown once, stored hashed.'
+        expires_at:
+          type: string
+          format: date-time
+        user:
+          $ref: '#/components/schemas/User'
+      required:
+      - expires_at
+      - token
+      - user
+    ManagedUser:
+      type: object
+      properties:
+        id:
+          type: integer
+          readOnly: true
+        username:
+          type: string
+          description: Required. 150 characters or fewer. Letters, digits and @/./+/-/_
+            only.
+          pattern: ^[\w.@+-]+$
+          maxLength: 150
+        role:
+          $ref: '#/components/schemas/RoleEnum'
+        is_active:
+          type: boolean
+          title: Active
+          description: Designates whether this user should be treated as active. Unselect
+            this instead of deleting accounts.
+        last_login:
+          type: string
+          format: date-time
+          readOnly: true
+          nullable: true
+        date_joined:
+          type: string
+          format: date-time
+          readOnly: true
+      required:
+      - date_joined
+      - id
+      - last_login
+      - username
+    ManagedUserRequest:
+      type: object
+      properties:
+        username:
+          type: string
+          minLength: 1
+          description: Required. 150 characters or fewer. Letters, digits and @/./+/-/_
+            only.
+          pattern: ^[\w.@+-]+$
+          maxLength: 150
+        role:
+          $ref: '#/components/schemas/RoleEnum'
+        is_active:
+          type: boolean
+          title: Active
+          description: Designates whether this user should be treated as active. Unselect
+            this instead of deleting accounts.
+        password:
+          type: string
+          writeOnly: true
+          minLength: 1
+      required:
+      - username
+    MapCell:
+      type: object
+      properties:
+        label:
+          type: string
+          description: For example B2.
+        column:
+          type: string
+        row:
+          type: integer
+        kind:
+          $ref: '#/components/schemas/KindEnum'
+        pallet:
+          allOf:
+          - $ref: '#/components/schemas/Pallet'
+          nullable: true
+          description: The stored pallet, or null when the location is free.
+      required:
+      - column
+      - kind
+      - label
+      - pallet
+      - row
+    OccupancySummary:
+      type: object
+      properties:
+        occupied:
+          type: integer
+        free:
+          type: integer
+        total_storage:
+          type: integer
+          description: Number of storage locations, A1 excluded.
+      required:
+      - free
+      - occupied
+      - total_storage
+    OldestPallet:
+      type: object
+      properties:
+        pallet_number:
+          type: string
+        location:
+          type: string
+        loaded_at:
+          type: string
+          format: date-time
+      required:
+      - loaded_at
+      - location
+      - pallet_number
+    PaginatedActivity:
+      type: object
+      properties:
+        count:
+          type: integer
+        next:
+          type: string
+          format: uri
+          nullable: true
+        previous:
+          type: string
+          format: uri
+          nullable: true
+        results:
+          type: array
+          items:
+            $ref: '#/components/schemas/ActivityEvent'
+      required:
+      - count
+      - next
+      - previous
+      - results
+    Pallet:
+      type: object
+      properties:
+        id:
+          type: integer
+          readOnly: true
+        pallet_number:
+          type: string
+          maxLength: 40
+        barcode:
+          type: string
+          maxLength: 64
+        product:
+          type: string
+          maxLength: 120
+        quantity:
+          type: integer
+          maximum: 1000000
+          minimum: 1
+        location:
+          type: string
+          readOnly: true
+        status:
+          allOf:
+          - $ref: '#/components/schemas/PalletStatusEnum'
+          default: stored
+        loaded_at:
+          type: string
+          format: date-time
+        loaded_by:
+          type: string
+          readOnly: true
+        unloaded_at:
+          type: string
+          format: date-time
+          nullable: true
+        unloaded_by:
+          type: string
+          readOnly: true
+      required:
+      - barcode
+      - id
+      - loaded_by
+      - location
+      - pallet_number
+      - product
+      - quantity
+      - unloaded_by
+    PalletStatusEnum:
+      enum:
+      - stored
+      - unloaded
+      type: string
+      description: |-
+        * `stored` - Stored
+        * `unloaded` - Unloaded
+    PatchedManagedUserRequest:
+      type: object
+      properties:
+        username:
+          type: string
+          minLength: 1
+          description: Required. 150 characters or fewer. Letters, digits and @/./+/-/_
+            only.
+          pattern: ^[\w.@+-]+$
+          maxLength: 150
+        role:
+          $ref: '#/components/schemas/RoleEnum'
+        is_active:
+          type: boolean
+          title: Active
+          description: Designates whether this user should be treated as active. Unselect
+            this instead of deleting accounts.
+        password:
+          type: string
+          writeOnly: true
+          minLength: 1
+    ResetPasswordRequest:
+      type: object
+      properties:
+        password:
+          type: string
+          minLength: 1
+      required:
+      - password
+    RoleEnum:
+      enum:
+      - admin
+      - auditor
+      - technician
+      type: string
+      description: |-
+        * `admin` - Administrator
+        * `auditor` - Auditor
+        * `technician` - Technician
+    Shuttle:
+      type: object
+      properties:
+        identifier:
+          type: string
+          maxLength: 20
+        status:
+          $ref: '#/components/schemas/ShuttleStatusEnum'
+        battery_percent:
+          type: integer
+          maximum: 100
+          minimum: 0
+        updated_at:
+          type: string
+          format: date-time
+          readOnly: true
+      required:
+      - battery_percent
+      - identifier
+      - updated_at
+    ShuttleStatusEnum:
+      enum:
+      - idle
+      - moving
+      - charging
+      - maintenance
+      type: string
+      description: |-
+        * `idle` - Idle
+        * `moving` - Moving
+        * `charging` - Charging
+        * `maintenance` - Maintenance
+    StockChange:
+      type: object
+      properties:
+        detail:
+          type: string
+          description: A sentence suitable for showing to the operator.
+        pallet:
+          $ref: '#/components/schemas/Pallet'
+        summary:
+          $ref: '#/components/schemas/OccupancySummary'
+      required:
+      - detail
+      - pallet
+      - summary
+    User:
+      type: object
+      properties:
+        id:
+          type: integer
+          readOnly: true
+        username:
+          type: string
+          description: Required. 150 characters or fewer. Letters, digits and @/./+/-/_
+            only.
+          pattern: ^[\w.@+-]+$
+          maxLength: 150
+        role:
+          $ref: '#/components/schemas/RoleEnum'
+      required:
+      - id
+      - username
+    WarehouseMap:
+      type: object
+      properties:
+        cells:
+          type: array
+          items:
+            $ref: '#/components/schemas/MapCell'
+        summary:
+          $ref: '#/components/schemas/OccupancySummary'
+        server_time:
+          type: string
+          format: date-time
+      required:
+      - cells
+      - server_time
+      - summary
+  securitySchemes:
+    tokenAuth:
+      type: apiKey
+      in: header
+      name: Authorization
+      description: 'Send the word Token, a space, then the token from the login response.
+        Example: Token 3f9a...'
+tags:
+- name: Auth
+  description: Sign in, sign out and the current user.
+- name: Warehouse
+  description: The floor map, pallets, loading and unloading.
+- name: Shuttle
+  description: Shuttle status stored in the database.
+- name: Dashboard
+  description: Statistics, occupancy history and activity for auditors and admins.
+- name: Users
+  description: User administration, admins only.

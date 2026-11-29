@@ -30,6 +30,12 @@ class UserSerializer(serializers.ModelSerializer):
         fields = ['id', 'username', 'role']
 
 
+class LoginResponseSerializer(serializers.Serializer):
+    token = serializers.CharField(help_text='Send as Authorization: Token <token>. Shown once, stored hashed.')
+    expires_at = serializers.DateTimeField()
+    user = UserSerializer()
+
+
 class ManagedUserSerializer(serializers.ModelSerializer):
     password = serializers.CharField(write_only=True, required=False, trim_whitespace=False)
 

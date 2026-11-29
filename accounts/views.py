@@ -7,12 +7,15 @@ from rest_framework.permissions import AllowAny
 from rest_framework.response import Response
 from rest_framework.throttling import ScopedRateThrottle
 from rest_framework.views import APIView
+from drf_spectacular.utils import OpenApiResponse, extend_schema, extend_schema_view
 
+from config.docs import ErrorSerializer
 from config.exceptions import Conflict
 
 from .models import AuthToken, User
 from .permissions import IsAdmin
 from .serializers import (
+    LoginResponseSerializer,
     LoginSerializer,
     ManagedUserSerializer,
     ResetPasswordSerializer,
@@ -26,6 +29,18 @@ class LoginView(APIView):
     throttle_classes = [ScopedRateThrottle]
     throttle_scope = 'login'
 
+    @extend_schema(
+        tags=['Auth'],
+        summary='Sign in',
+        description='Exchange a username and password for a session token. Several sessions per user are allowed.',
+        request=LoginSerializer,
+        responses={
+            200: LoginResponseSerializer,
+            400: OpenApiResponse(ErrorSerializer, description='Wrong username or password, or missing fields.'),
+            429: OpenApiResponse(ErrorSerializer, description='Too many attempts.'),
+        },
+        auth=[],
+    )
     def post(self, request):
         serializer = LoginSerializer(data=request.data)
         serializer.is_valid(raise_exception=True)
@@ -51,16 +66,52 @@ class LoginView(APIView):
 
 
 class MeView(APIView):
+    @extend_schema(
+        tags=['Auth'],
+        summary='Current user',
+        responses={200: UserSerializer, 401: OpenApiResponse(ErrorSerializer, description='Not signed in or session ended.')},
+    )
     def get(self, request):
         return Response(UserSerializer(request.user).data)
 
 
 class LogoutView(APIView):
+    @extend_schema(
+        tags=['Auth'],
+        summary='Sign out',
+        description='Ends this session only. Other sessions of the same user stay signed in.',
+        request=None,
+        responses={204: None, 401: OpenApiResponse(ErrorSerializer, description='Not signed in.')},
+    )
     def post(self, request):
         request.auth.delete()
         return Response(status=status.HTTP_204_NO_CONTENT)
 
 
+@extend_schema_view(
+    list=extend_schema(tags=['Users'], summary='List users'),
+    retrieve=extend_schema(tags=['Users'], summary='Get a user'),
+    create=extend_schema(
+        tags=['Users'],
+        summary='Create a user',
+        description='Password must be 12 to 128 characters with no spaces.',
+        responses={201: ManagedUserSerializer, 400: OpenApiResponse(description='Validation errors per field.')},
+    ),
+    partial_update=extend_schema(
+        tags=['Users'],
+        summary='Change role or access',
+        description='Change `role` or `is_active`. Passwords are changed through the reset-password action. '
+        'You cannot change your own role or deactivate yourself, and the last active administrator is protected.',
+        responses={200: ManagedUserSerializer, 409: OpenApiResponse(ErrorSerializer, description='Guarded change.')},
+    ),
+    destroy=extend_schema(
+        tags=['Users'],
+        summary='Remove access',
+        description='Deactivates the user and ends all their sessions. Records they created are kept. '
+        'Restore access with a PATCH setting `is_active` to true.',
+        responses={204: None, 409: OpenApiResponse(ErrorSerializer, description='Guarded change.')},
+    ),
+)
 class UserViewSet(viewsets.ModelViewSet):
     serializer_class = ManagedUserSerializer
     permission_classes = [IsAdmin]
@@ -96,6 +147,13 @@ class UserViewSet(viewsets.ModelViewSet):
         instance.save(update_fields=['is_active'])
         instance.auth_tokens.all().delete()
 
+    @extend_schema(
+        tags=['Users'],
+        summary='Reset a password',
+        description='Sets a new password and signs the user out everywhere.',
+        request=ResetPasswordSerializer,
+        responses={204: None, 400: OpenApiResponse(description='Password does not meet the policy.')},
+    )
     @action(detail=True, methods=['post'], url_path='reset-password')
     def reset_password(self, request, pk=None):
         user = self.get_object()

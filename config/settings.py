@@ -25,6 +25,8 @@ INSTALLED_APPS = [
     'django.contrib.messages',
     'django.contrib.staticfiles',
     'rest_framework',
+    'drf_spectacular',
+    'drf_spectacular_sidecar',
     'corsheaders',
     'accounts',
     'warehouse',
@@ -102,6 +104,41 @@ REST_FRAMEWORK = {
     'TEST_REQUEST_DEFAULT_FORMAT': 'json',
     'DEFAULT_THROTTLE_RATES': {'login': os.environ.get('LOGIN_THROTTLE_RATE', '60/min')},
     'EXCEPTION_HANDLER': 'config.exceptions.api_exception_handler',
+    'DEFAULT_SCHEMA_CLASS': 'drf_spectacular.openapi.AutoSchema',
+}
+
+SPECTACULAR_SETTINGS = {
+    'TITLE': 'Warehouse Management API',
+    'DESCRIPTION': (
+        'Backend for the warehouse floor: a 5 by 5 grid (columns A to E, rows 1 to 5) where A1 is the '
+        'transfer point and the other 24 locations are storage.\n\n'
+        '**Signing in.** Call `POST /api/auth/login/`, then press **Authorize** and paste the returned token. '
+        'Requests send `Authorization: Token <token>`.\n\n'
+        '**Roles.** `admin` can do everything. `auditor` has read-only access plus the dashboard. '
+        '`technician` can load and unload pallets. Role rules are enforced by the API, not only the UI.\n\n'
+        '**Errors.** General problems return `{"detail": "..."}`. Field validation returns '
+        '`{"field": "message"}`. Status codes: 400 invalid input, 401 not signed in or session ended, '
+        '403 wrong role, 404 not found, 409 conflict with the current warehouse state.'
+    ),
+    'VERSION': '1.0.0',
+    'SERVE_INCLUDE_SCHEMA': False,
+    'SCHEMA_PATH_PREFIX': r'/api',
+    'COMPONENT_SPLIT_REQUEST': True,
+    'SWAGGER_UI_DIST': 'SIDECAR',
+    'SWAGGER_UI_FAVICON_HREF': 'SIDECAR',
+    'REDOC_DIST': 'SIDECAR',
+    'SWAGGER_UI_SETTINGS': {
+        'persistAuthorization': True,
+        'displayRequestDuration': True,
+        'tryItOutEnabled': True,
+    },
+    'TAGS': [
+        {'name': 'Auth', 'description': 'Sign in, sign out and the current user.'},
+        {'name': 'Warehouse', 'description': 'The floor map, pallets, loading and unloading.'},
+        {'name': 'Shuttle', 'description': 'Shuttle status stored in the database.'},
+        {'name': 'Dashboard', 'description': 'Statistics, occupancy history and activity for auditors and admins.'},
+        {'name': 'Users', 'description': 'User administration, admins only.'},
+    ],
 }
 
 CORS_ALLOWED_ORIGINS = env_list(
