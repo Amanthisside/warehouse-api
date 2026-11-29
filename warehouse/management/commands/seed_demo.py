@@ -6,7 +6,7 @@ from django.db import transaction
 from django.utils import timezone
 
 from accounts.models import User
-from warehouse.models import Location, Movement, Pallet, Shuttle
+from warehouse.models import Location, Pallet, Shuttle
 
 DEMO_ACCOUNTS = [
     ('ADMIN', User.Role.ADMIN),
@@ -124,7 +124,7 @@ class Command(BaseCommand):
             if unloaded_at is not None and unloaded_at <= loaded_at:
                 unloaded_at = loaded_at + timedelta(hours=2)
 
-            pallet = Pallet.objects.create(
+            Pallet.objects.create(
                 pallet_number=number,
                 barcode=barcode,
                 product=product,
@@ -136,21 +136,6 @@ class Command(BaseCommand):
                 unloaded_at=unloaded_at,
                 unloaded_by=operator if unloaded_at else None,
             )
-            Movement.objects.create(
-                pallet=pallet,
-                action=Movement.Action.LOAD,
-                location=location,
-                performed_by=operator,
-                created_at=loaded_at,
-            )
-            if unloaded_at:
-                Movement.objects.create(
-                    pallet=pallet,
-                    action=Movement.Action.UNLOAD,
-                    location=location,
-                    performed_by=operator,
-                    created_at=unloaded_at,
-                )
             created += 1
 
         self.stdout.write(f'Pallets created: {created}, already present: {skipped}.')

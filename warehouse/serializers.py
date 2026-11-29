@@ -2,7 +2,7 @@ import re
 
 from rest_framework import serializers
 
-from .models import MAX_QUANTITY, Movement, Pallet, Shuttle
+from .models import MAX_QUANTITY, Pallet, Shuttle
 
 PALLET_NUMBER_PATTERN = re.compile(r'^[A-Z0-9][A-Z0-9._/-]{0,39}$')
 BARCODE_PATTERN = re.compile(r'^[A-Za-z0-9-]{4,64}$')
@@ -70,34 +70,32 @@ class PalletSerializer(serializers.ModelSerializer):
         ]
 
 
-class MovementSerializer(serializers.ModelSerializer):
-    pallet_id = serializers.IntegerField(read_only=True)
-    pallet_number = serializers.CharField(source='pallet.pallet_number', read_only=True)
-    product = serializers.CharField(source='pallet.product', read_only=True)
-    quantity = serializers.IntegerField(source='pallet.quantity', read_only=True)
-    location = serializers.SlugRelatedField(slug_field='label', read_only=True)
-    performed_by = serializers.StringRelatedField()
-
-    class Meta:
-        model = Movement
-        fields = [
-            'id',
-            'action',
-            'pallet_id',
-            'pallet_number',
-            'product',
-            'quantity',
-            'location',
-            'performed_by',
-            'created_at',
-        ]
-
-
 class PalletDetailSerializer(PalletSerializer):
-    movements = MovementSerializer(many=True, read_only=True)
+    history = serializers.SerializerMethodField()
 
     class Meta(PalletSerializer.Meta):
-        fields = PalletSerializer.Meta.fields + ['movements']
+        fields = PalletSerializer.Meta.fields + ['history']
+
+    def get_history(self, pallet):
+        events = [
+            {
+                'action': 'load',
+                'location': pallet.location.label,
+                'performed_by': pallet.loaded_by.username if pallet.loaded_by else None,
+                'occurred_at': pallet.loaded_at,
+            }
+        ]
+        if pallet.unloaded_at:
+            events.insert(
+                0,
+                {
+                    'action': 'unload',
+                    'location': pallet.location.label,
+                    'performed_by': pallet.unloaded_by.username if pallet.unloaded_by else None,
+                    'occurred_at': pallet.unloaded_at,
+                },
+            )
+        return events
 
 
 class ShuttleSerializer(serializers.ModelSerializer):

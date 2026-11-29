@@ -10,8 +10,8 @@ from rest_framework.test import APIClient
 
 from accounts.models import AuthToken, User
 
-from .models import Location, Movement, Pallet, Shuttle
-from .reports import occupancy_history
+from .models import Location, Pallet, Shuttle
+from .reports import activity_queryset, occupancy_history
 
 PASSWORD = 'correct-horse-9'
 
@@ -88,8 +88,8 @@ class LoadTests(WarehouseTestCase):
         self.assertEqual(response.data['summary'], {'occupied': 1, 'free': 23, 'total_storage': 24})
         cell = next(c for c in self.tech_client.get('/api/warehouse/map/').data['cells'] if c['label'] == 'B2')
         self.assertEqual(cell['pallet']['pallet_number'], 'PLT-5001')
-        movement = Movement.objects.get()
-        self.assertEqual((movement.action, movement.performed_by), ('load', self.tech))
+        pallet = Pallet.objects.get()
+        self.assertEqual((pallet.status, pallet.loaded_by), ('stored', self.tech))
 
     def test_admin_can_load_too(self):
         response = self.admin_client.post('/api/warehouse/pallets/load/', load_payload(), format='json')
@@ -160,7 +160,7 @@ class LoadTests(WarehouseTestCase):
         self.load()
         self.load(pallet_number='PLT-5002', barcode='4006381330000')
         self.assertEqual(Pallet.objects.count(), 1)
-        self.assertEqual(Movement.objects.count(), 1)
+        self.assertEqual(activity_queryset().count(), 1)
 
     def test_database_rejects_two_stored_pallets_in_one_location(self):
         from django.db import IntegrityError, transaction
@@ -185,7 +185,7 @@ class UnloadTests(WarehouseTestCase):
         pallet = Pallet.objects.get()
         self.assertEqual(pallet.status, 'unloaded')
         self.assertEqual((pallet.unloaded_by, pallet.location.label), (self.tech, 'B2'))
-        self.assertEqual(list(Movement.objects.values_list('action', flat=True).order_by('id')), ['load', 'unload'])
+        self.assertEqual([event['action'] for event in activity_queryset()], ['unload', 'load'])
         cell = next(c for c in self.tech_client.get('/api/warehouse/map/').data['cells'] if c['label'] == 'B2')
         self.assertIsNone(cell['pallet'])
 
@@ -246,15 +246,32 @@ class PalletListTests(WarehouseTestCase):
         junk = self.auditor_client.get('/api/warehouse/pallets/?ordering=password').status_code
         self.assertEqual((ascending, junk), (200, 200))
 
-    def test_pallet_detail_includes_movements(self):
+    def test_pallet_detail_includes_its_history(self):
         pallet = Pallet.objects.get(pallet_number='PLT-5003')
         data = self.auditor_client.get(f'/api/warehouse/pallets/{pallet.id}/').data
-        self.assertEqual([m['action'] for m in data['movements']], ['unload', 'load'])
+        self.assertEqual([event['action'] for event in data['history']], ['unload', 'load'])
+        self.assertEqual(data['history'][0]['performed_by'], 'tech1')
 
-    def test_movement_log_is_for_auditors_and_admins(self):
-        self.assertEqual(self.auditor_client.get('/api/warehouse/movements/').status_code, 200)
-        self.assertEqual(self.admin_client.get('/api/warehouse/movements/').status_code, 200)
-        self.assertEqual(self.tech_client.get('/api/warehouse/movements/').status_code, 403)
+    def test_activity_log_is_for_auditors_and_admins(self):
+        self.assertEqual(self.auditor_client.get('/api/warehouse/activity/').status_code, 200)
+        self.assertEqual(self.admin_client.get('/api/warehouse/activity/').status_code, 200)
+        self.assertEqual(self.tech_client.get('/api/warehouse/activity/').status_code, 403)
+
+    def test_activity_lists_every_load_and_unload_newest_first(self):
+        data = self.auditor_client.get('/api/warehouse/activity/').data
+        self.assertEqual(data['count'], 4)
+        newest = data['results'][0]
+        self.assertEqual(
+            (newest['action'], newest['pallet_number'], newest['location'], newest['performed_by']),
+            ('unload', 'PLT-5003', 'D4', 'tech1'),
+        )
+        times = [event['occurred_at'] for event in data['results']]
+        self.assertEqual(times, sorted(times, reverse=True))
+
+    def test_activity_is_paginated(self):
+        data = self.auditor_client.get('/api/warehouse/activity/?page_size=3').data
+        self.assertEqual((data['count'], len(data['results'])), (4, 3))
+        self.assertIsNotNone(data['next'])
 
 
 class DashboardTests(WarehouseTestCase):
@@ -336,7 +353,7 @@ class SeedDemoTests(TestCase):
         self.seed()
         self.assertEqual(User.objects.count(), 4)
         self.assertEqual(Pallet.objects.count(), 20)
-        self.assertEqual(Movement.objects.count(), 20 + 10)
+        self.assertEqual(activity_queryset().count(), 20 + 10)
         self.assertTrue(User.objects.filter(pk=extra.pk).exists())
 
     def test_seed_does_not_resurrect_unloaded_demo_pallets(self):

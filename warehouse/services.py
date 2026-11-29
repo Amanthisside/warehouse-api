@@ -4,7 +4,7 @@ from rest_framework.exceptions import NotFound, ValidationError
 
 from config.exceptions import Conflict
 
-from .models import TRANSFER_LABEL, Location, Movement, Pallet
+from .models import TRANSFER_LABEL, Location, Pallet
 
 
 def _lock_storage_location(label):
@@ -39,29 +39,19 @@ def load_pallet(*, user, pallet_number, barcode, product, quantity, location_lab
     if errors:
         raise ValidationError(errors)
 
-    now = timezone.now()
     try:
         with transaction.atomic():
-            pallet = Pallet.objects.create(
+            return Pallet.objects.create(
                 pallet_number=pallet_number,
                 barcode=barcode,
                 product=product,
                 quantity=quantity,
                 location=location,
-                loaded_at=now,
+                loaded_at=timezone.now(),
                 loaded_by=user,
             )
     except IntegrityError:
         raise Conflict('Another operator just used that location or pallet. Refresh and try again.')
-
-    Movement.objects.create(
-        pallet=pallet,
-        action=Movement.Action.LOAD,
-        location=location,
-        performed_by=user,
-        created_at=now,
-    )
-    return pallet
 
 
 @transaction.atomic
@@ -76,17 +66,8 @@ def unload_pallet(*, user, location_label):
     if pallet is None:
         raise NotFound(f'There is no pallet at {location.label} to unload.')
 
-    now = timezone.now()
     pallet.status = Pallet.Status.UNLOADED
-    pallet.unloaded_at = now
+    pallet.unloaded_at = timezone.now()
     pallet.unloaded_by = user
     pallet.save(update_fields=['status', 'unloaded_at', 'unloaded_by'])
-
-    Movement.objects.create(
-        pallet=pallet,
-        action=Movement.Action.UNLOAD,
-        location=location,
-        performed_by=user,
-        created_at=now,
-    )
     return pallet

@@ -35,9 +35,7 @@ class Pallet(models.Model):
     pallet_number = models.CharField(max_length=40)
     barcode = models.CharField(max_length=64)
     product = models.CharField(max_length=120)
-    quantity = models.PositiveIntegerField(
-        validators=[MinValueValidator(1), MaxValueValidator(MAX_QUANTITY)]
-    )
+    quantity = models.IntegerField(validators=[MinValueValidator(1), MaxValueValidator(MAX_QUANTITY)])
     location = models.ForeignKey(Location, on_delete=models.PROTECT, related_name='pallets')
     status = models.CharField(max_length=10, choices=Status.choices, default=Status.STORED)
     loaded_at = models.DateTimeField(default=timezone.now)
@@ -67,34 +65,18 @@ class Pallet(models.Model):
                 condition=Q(status='stored'),
                 name='one_stored_pallet_per_location',
             ),
-            models.CheckConstraint(condition=Q(quantity__gt=0), name='pallet_quantity_positive'),
+            models.CheckConstraint(
+                condition=Q(quantity__gte=1) & Q(quantity__lte=MAX_QUANTITY),
+                name='pallet_quantity_in_range',
+            ),
         ]
         indexes = [
-            models.Index(fields=['status']),
             models.Index(fields=['loaded_at']),
             models.Index(fields=['unloaded_at']),
         ]
 
     def __str__(self):
         return f'{self.pallet_number} at {self.location_id}'
-
-
-class Movement(models.Model):
-    class Action(models.TextChoices):
-        LOAD = 'load', 'Load'
-        UNLOAD = 'unload', 'Unload'
-
-    pallet = models.ForeignKey(Pallet, on_delete=models.PROTECT, related_name='movements')
-    action = models.CharField(max_length=10, choices=Action.choices)
-    location = models.ForeignKey(Location, on_delete=models.PROTECT, related_name='+')
-    performed_by = models.ForeignKey(
-        settings.AUTH_USER_MODEL, null=True, on_delete=models.SET_NULL, related_name='+'
-    )
-    created_at = models.DateTimeField(default=timezone.now)
-
-    class Meta:
-        ordering = ['-created_at', '-id']
-        indexes = [models.Index(fields=['created_at'])]
 
 
 class Shuttle(models.Model):
@@ -106,7 +88,7 @@ class Shuttle(models.Model):
 
     identifier = models.CharField(max_length=20, unique=True)
     status = models.CharField(max_length=12, choices=Status.choices, default=Status.IDLE)
-    battery_percent = models.PositiveSmallIntegerField(
+    battery_percent = models.SmallIntegerField(
         validators=[MinValueValidator(0), MaxValueValidator(100)]
     )
     updated_at = models.DateTimeField(auto_now=True)

@@ -49,7 +49,7 @@ Copy `.env.example` to `.env` for local work. A `.env` file is ignored by git.
 python manage.py test
 ```
 
-62 tests cover login and session rules, the role permission matrix, load and unload validation and conflicts, user administration safeguards, the occupancy history and the seed command.
+64 tests cover login and session rules, the role permission matrix, load and unload validation and conflicts, user administration safeguards, the occupancy history and the seed command.
 
 ## API overview
 
@@ -63,12 +63,12 @@ All endpoints expect and return JSON. Authenticated calls send `Authorization: T
 | `POST /api/auth/logout/` | signed in | Ends this session only |
 | `GET /api/warehouse/map/` | signed in | All 25 cells with pallets, plus occupied and free counts |
 | `GET /api/warehouse/pallets/` | signed in | Pallets, filter with `status`, `search`, `ordering`, `page` |
-| `GET /api/warehouse/pallets/<id>/` | signed in | One pallet with its movements |
+| `GET /api/warehouse/pallets/<id>/` | signed in | One pallet with its load and unload history |
 | `POST /api/warehouse/pallets/load/` | technician, admin | Load a pallet into a storage location |
 | `POST /api/warehouse/locations/<label>/unload/` | technician, admin | Return the pallet at a location to A1 |
 | `GET /api/shuttle/` | signed in | Shuttle identifier, status and battery |
-| `GET /api/dashboard/` | auditor, admin | Current statistics, 7 day history, recent movements |
-| `GET /api/warehouse/movements/` | auditor, admin | Paginated audit log |
+| `GET /api/dashboard/` | auditor, admin | Current statistics, 7 day history, recent activity |
+| `GET /api/warehouse/activity/` | auditor, admin | Every load and unload, newest first, paginated |
 | `GET, POST /api/users/` | admin | List and create users |
 | `PATCH, DELETE /api/users/<id>/` | admin | Change role or active state, remove access |
 | `POST /api/users/<id>/reset-password/` | admin | Set a new password |
@@ -81,6 +81,7 @@ Errors use `{"detail": "..."}` for general problems and `{"field": "message"}` f
 - **Roles.** A `role` field on the user. Permission classes in `accounts/permissions.py` guard every view, so the rules hold without the UI.
 - **Concurrency.** Occupancy rules are database constraints, not only code checks: one stored pallet per location, and unique pallet number and barcode among stored pallets. Load and unload run in a transaction with the location row locked, so two operators cannot take the same slot.
 - **Unload keeps history.** An unloaded pallet is marked unloaded with a time and user. Its number and barcode can be reused later.
+- **One source of truth.** Each pallet row records who loaded and unloaded it and when. The activity log, the daily history and the dashboard counts are all derived from those rows, so there is no separate movement or snapshot table that could disagree with them.
 - **Occupancy history.** The value for a day is the number of occupied storage locations at the end of that day, rebuilt from each pallet's load and unload times. The last point is evaluated now, so it always equals the live count. Because it is derived from the pallet records there is no separate snapshot table that could drift.
 - **Demo history.** `seed_demo` creates 20 pallets across the last 7 days, 10 of which are still stored. The daily values for the seed are 4, 6, 9, 8, 12, 11 and 10. The timestamps are relative to the day you run the seed, so the shape is the same on any day.
 - **Removing users.** Deactivation, not deletion, so audit records keep their operator. An administrator cannot demote or deactivate themselves, and the last active administrator cannot be removed.

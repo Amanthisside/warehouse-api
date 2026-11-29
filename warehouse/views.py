@@ -9,10 +9,9 @@ from rest_framework.views import APIView
 from accounts.permissions import CanOperateStock, CanViewDashboard
 
 from . import reports, services
-from .models import Location, Movement, Pallet, Shuttle
+from .models import Location, Pallet, Shuttle
 from .serializers import (
     LoadPalletSerializer,
-    MovementSerializer,
     PalletDetailSerializer,
     PalletSerializer,
     ShuttleSerializer,
@@ -136,16 +135,16 @@ class PalletListView(generics.ListAPIView):
 
 class PalletDetailView(generics.RetrieveAPIView):
     serializer_class = PalletDetailSerializer
-    queryset = Pallet.objects.select_related('location', 'loaded_by', 'unloaded_by').prefetch_related(
-        'movements__location', 'movements__performed_by', 'movements__pallet'
-    )
+    queryset = Pallet.objects.select_related('location', 'loaded_by', 'unloaded_by')
 
 
-class MovementListView(generics.ListAPIView):
-    serializer_class = MovementSerializer
+class ActivityListView(APIView):
     permission_classes = [CanViewDashboard]
-    pagination_class = StandardPagination
-    queryset = Movement.objects.select_related('pallet', 'location', 'performed_by')
+
+    def get(self, request):
+        paginator = StandardPagination()
+        page = paginator.paginate_queryset(reports.activity_queryset(), request, view=self)
+        return paginator.get_paginated_response(reports.describe_activity(page))
 
 
 class ShuttleView(APIView):
@@ -160,11 +159,10 @@ class DashboardView(APIView):
     permission_classes = [CanViewDashboard]
 
     def get(self, request):
-        recent = Movement.objects.select_related('pallet', 'location', 'performed_by')[:10]
         return Response(
             {
                 'current': reports.current_summary(),
                 'history': reports.occupancy_history(),
-                'recent_movements': MovementSerializer(recent, many=True).data,
+                'recent_activity': reports.recent_activity(),
             }
         )
