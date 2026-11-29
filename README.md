@@ -49,7 +49,25 @@ Copy `.env.example` to `.env` for local work. A `.env` file is ignored by git.
 python manage.py test
 ```
 
-64 tests cover login and session rules, the role permission matrix, load and unload validation and conflicts, user administration safeguards, the occupancy history and the seed command.
+72 tests cover login and session rules, the role permission matrix, load and unload validation and conflicts, user administration safeguards, the occupancy history, the seed command and the API documentation.
+
+## API documentation (Swagger)
+
+With the server running:
+
+| URL | What it is |
+| --- | --- |
+| `/api/docs/` | Swagger UI. Call `POST /api/auth/login/`, press **Authorize**, paste the token, then try any endpoint |
+| `/api/redoc/` | The same documentation as a readable reference |
+| `/api/schema/` | The OpenAPI 3 document, JSON with `?format=json` |
+
+A snapshot is committed as `openapi.yaml`. Regenerate it after changing an endpoint:
+
+```powershell
+python manage.py spectacular --validate --fail-on-warn --file openapi.yaml
+```
+
+The documentation assets are served by the app, so the pages work offline. A test fails if an endpoint is added without being documented.
 
 ## API overview
 
