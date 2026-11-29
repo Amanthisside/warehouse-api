@@ -59,7 +59,7 @@ Copy `.env.example` to `.env` for local work. A `.env` file is ignored by git.
 python manage.py test
 ```
 
-72 tests cover login and session rules, the role permission matrix, load and unload validation and conflicts, user administration safeguards, the occupancy history, the seed command and the API documentation.
+72 Django tests (all passing) cover login and session rules, the role permission matrix, load and unload validation and conflicts, user administration safeguards, the occupancy history, the seed command and the API documentation. The browser end-to-end suite (20 Playwright tests) lives in the UI repository.
 
 ## API documentation (Swagger)
 
