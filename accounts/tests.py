@@ -29,6 +29,12 @@ class LoginTests(APITestCase):
         self.assertEqual(response.data['user'], {'id': self.user.id, 'username': 'tech1', 'role': 'technician'})
         self.assertEqual(len(response.data['token']), 64)
 
+    def test_login_records_last_sign_in(self):
+        self.assertIsNone(self.user.last_login)
+        self.client.post('/api/auth/login/', {'username': 'tech1', 'password': PASSWORD})
+        self.user.refresh_from_db()
+        self.assertIsNotNone(self.user.last_login)
+
     def test_token_is_stored_hashed(self):
         response = self.client.post('/api/auth/login/', {'username': 'tech1', 'password': PASSWORD})
         self.assertFalse(AuthToken.objects.filter(key_hash=response.data['token']).exists())

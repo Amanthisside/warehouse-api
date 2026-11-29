@@ -1,4 +1,5 @@
 from django.contrib.auth import authenticate
+from django.contrib.auth.models import update_last_login
 from django.db import transaction
 from rest_framework import status, viewsets
 from rest_framework.decorators import action
@@ -39,6 +40,7 @@ class LoginView(APIView):
                 status=status.HTTP_400_BAD_REQUEST,
             )
         raw_key, token = AuthToken.issue(user)
+        update_last_login(None, user)
         return Response(
             {
                 'token': raw_key,
