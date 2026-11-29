@@ -2,6 +2,16 @@
 
 Django REST Framework backend for the warehouse management system. The React frontend lives in the UI repository, which holds the main README, `DESIGN.md` and `AI_USAGE.md`.
 
+## Hosted demo
+
+- API base URL: https://warehouse-api-wsnj.onrender.com
+- Swagger UI: https://warehouse-api-wsnj.onrender.com/api/docs/
+- Health check: https://warehouse-api-wsnj.onrender.com/health/
+- UI that uses this API: https://warehouse-ui-five.vercel.app
+- Demo usernames: `demo_admin`, `demo_auditor`, `demo_technician`. The passwords are given in the submission form.
+- To inspect it, open Swagger, call `POST /api/auth/login/`, press Authorize and paste the token.
+- The free tier sleeps when idle, so the first request can take up to a minute.
+
 ## Requirements
 
 - Python 3.12 (developed and tested on 3.12.10)
